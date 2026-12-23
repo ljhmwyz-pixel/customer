@@ -108,7 +108,13 @@ class CustomerDetailPage extends ConsumerWidget {
                     customer: value.customer,
                     tags: value.tags,
                     completedAmountCents: value.completedAmountCents,
-                    onCall: () => _call(context, ref, value.customer.phone),
+                    onCall: () => _call(
+                      context,
+                      ref,
+                      value.customer.phone,
+                      customerId: id,
+                      contactName: value.customer.name,
+                    ),
                     quickActions: _CustomerQuickActions(
                       onAddContact: () => _editContact(context, ref, id),
                       onAddOpportunity: () =>
@@ -145,7 +151,33 @@ class CustomerDetailPage extends ConsumerWidget {
                     ...value.contacts.map(
                       (contact) => _ContactTile(
                         contact: contact,
-                        onCall: () => _call(context, ref, contact.phone),
+                        onCall: () => _call(
+                          context,
+                          ref,
+                          contact.phone,
+                          customerId: id,
+                          contactName: contact.name,
+                        ),
+                        onWhatsApp:
+                            (contact.whatsapp?.trim().isNotEmpty == true ||
+                                contact.phone?.trim().isNotEmpty == true)
+                            ? () => _openWhatsApp(
+                                context,
+                                contact.whatsapp?.trim().isNotEmpty == true
+                                    ? contact.whatsapp
+                                    : contact.phone,
+                                customerId: id,
+                                contactName: contact.name,
+                              )
+                            : null,
+                        onEmail: contact.email?.trim().isNotEmpty == true
+                            ? () => _sendEmail(
+                                context,
+                                contact.email,
+                                customerId: id,
+                                contactName: contact.name,
+                              )
+                            : null,
                         onEdit: () =>
                             _editContact(context, ref, id, contact: contact),
                         onDelete: () => _deleteContact(context, ref, contact),
@@ -370,14 +402,100 @@ class CustomerDetailPage extends ConsumerWidget {
         ),
       );
 
-  Future<void> _call(BuildContext context, WidgetRef ref, String? phone) async {
+  Future<void> _call(
+    BuildContext context,
+    WidgetRef ref,
+    String? phone, {
+    int? customerId,
+    String? contactName,
+  }) async {
     try {
       await ref.read(contactActionsProvider).call(phone ?? '');
+      if (context.mounted && customerId != null) {
+        _promptFollowupAfterContact(
+          context,
+          customerId: customerId,
+          channel: '拨号',
+          contactName: contactName,
+        );
+      }
     } on ContactActionException catch (error) {
       if (context.mounted) _showMessage(context, error.message);
     } catch (_) {
       if (context.mounted) _showMessage(context, '当前设备无法拨打电话');
     }
+  }
+
+  Future<void> _openWhatsApp(
+    BuildContext context,
+    String? number, {
+    required int customerId,
+    String? contactName,
+  }) async {
+    try {
+      await launchWhatsApp(number);
+      if (context.mounted) {
+        _promptFollowupAfterContact(
+          context,
+          customerId: customerId,
+          channel: 'WhatsApp',
+          contactName: contactName,
+        );
+      }
+    } on ContactActionException catch (error) {
+      if (context.mounted) _showMessage(context, error.message);
+    } catch (_) {
+      if (context.mounted) _showMessage(context, '当前设备无法打开 WhatsApp');
+    }
+  }
+
+  Future<void> _sendEmail(
+    BuildContext context,
+    String? email, {
+    required int customerId,
+    String? contactName,
+  }) async {
+    try {
+      await launchEmail(email);
+      if (context.mounted) {
+        _promptFollowupAfterContact(
+          context,
+          customerId: customerId,
+          channel: '邮件',
+          contactName: contactName,
+        );
+      }
+    } on ContactActionException catch (error) {
+      if (context.mounted) _showMessage(context, error.message);
+    } catch (_) {
+      if (context.mounted) _showMessage(context, '当前设备无法打开邮件应用');
+    }
+  }
+
+  void _promptFollowupAfterContact(
+    BuildContext context, {
+    required int customerId,
+    required String channel,
+    String? contactName,
+  }) {
+    final target = contactName == null || contactName.trim().isEmpty
+        ? ''
+        : '（${contactName.trim()}）';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已发起$channel联系$target，是否顺手记一条跟进？'),
+          action: SnackBarAction(
+            label: '记跟进',
+            onPressed: () {
+              if (context.mounted) {
+                context.push('/customers/$customerId/followups/new');
+              }
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _showBusinessActions(
@@ -1073,12 +1191,16 @@ class _ContactTile extends StatelessWidget {
   const _ContactTile({
     required this.contact,
     required this.onCall,
+    this.onWhatsApp,
+    this.onEmail,
     required this.onEdit,
     required this.onDelete,
   });
 
   final ContactRow contact;
   final VoidCallback onCall;
+  final VoidCallback? onWhatsApp;
+  final VoidCallback? onEmail;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -1130,6 +1252,20 @@ class _ContactTile extends StatelessWidget {
                 onPressed: onCall,
                 icon: const Icon(Icons.call_outlined),
               ),
+              if (onWhatsApp != null)
+                IconButton(
+                  key: ValueKey('contact-whatsapp-${contact.id}'),
+                  tooltip: '打开 WhatsApp',
+                  onPressed: onWhatsApp,
+                  icon: const Icon(Icons.chat_outlined),
+                ),
+              if (onEmail != null)
+                IconButton(
+                  key: ValueKey('contact-email-${contact.id}'),
+                  tooltip: '发送邮件',
+                  onPressed: onEmail,
+                  icon: const Icon(Icons.email_outlined),
+                ),
               PopupMenuButton<_ContactAction>(
                 key: ValueKey('contact-menu-${contact.id}'),
                 tooltip: '联系人操作',

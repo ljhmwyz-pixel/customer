@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/database.dart';
 import '../../models/enums.dart';
+import '../../services/followup_templates.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_dropdown_form_field.dart';
 import '../../widgets/app_form_fields.dart';
@@ -241,11 +243,44 @@ class _FollowupFormPageState extends ConsumerState<FollowupFormPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _openTemplatePicker(String? customerName) async {
+    HapticFeedback.selectionClick();
+    final selected = await showModalBottomSheet<
+      ({String body, String nextAction})
+    >(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _FollowupTemplateSheet(customerName: customerName),
+    );
+    if (selected == null || !mounted) return;
+    _change(() {
+      final existing = _contentController.text.trim();
+      _contentController.text = existing.isEmpty
+          ? selected.body
+          : '$existing\n${selected.body}';
+      if (_nextActionController.text.trim().isEmpty) {
+        _nextActionController.text = selected.nextAction;
+      }
+    });
+    _showMessage('已填入跟进内容');
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = ref.watch(customerDetailProvider(widget.customerId));
     return Scaffold(
-      appBar: AppBar(title: const Text('记录跟进')),
+      appBar: AppBar(
+        title: const Text('记录跟进'),
+        actions: [
+          TextButton.icon(
+            key: const ValueKey('open-followup-templates'),
+            onPressed: () => _openTemplatePicker(detail.value?.customer.name),
+            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+            label: const Text('话术模板'),
+          ),
+        ],
+      ),
       body: detail.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => CustomerAsyncError(
@@ -618,4 +653,177 @@ class _MissingCustomer extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _FollowupTemplateSheet extends StatefulWidget {
+  const _FollowupTemplateSheet({this.customerName});
+
+  final String? customerName;
+
+  @override
+  State<_FollowupTemplateSheet> createState() => _FollowupTemplateSheetState();
+}
+
+class _FollowupTemplateSheetState extends State<_FollowupTemplateSheet> {
+  FollowupTemplateCategory? _category;
+  bool _english = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final items = _category == null
+        ? kFollowupTemplates
+        : kFollowupTemplates.where((e) => e.category == _category).toList();
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.78,
+      minChildSize: 0.45,
+      maxChildSize: 0.94,
+      builder: (context, scrollController) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.s16,
+              0,
+              AppTokens.s16,
+              AppTokens.s12,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('外贸跟进话术模板', style: theme.textTheme.titleLarge),
+                ),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('中文')),
+                    ButtonSegment(value: true, label: Text('EN')),
+                  ],
+                  selected: {_english},
+                  onSelectionChanged: (selection) {
+                    if (selection.isNotEmpty) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _english = selection.first);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.s16),
+              children: [
+                ChoiceChip(
+                  label: const Text('全部'),
+                  selected: _category == null,
+                  onSelected: (_) => setState(() => _category = null),
+                ),
+                for (final category in FollowupTemplateCategory.values) ...[
+                  const SizedBox(width: AppTokens.s8),
+                  ChoiceChip(
+                    label: Text(category.label),
+                    selected: _category == category,
+                    onSelected: (_) => setState(() => _category = category),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppTokens.s8),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              controller: scrollController,
+              padding: const EdgeInsets.all(AppTokens.s16),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: AppTokens.s12),
+              itemBuilder: (context, index) {
+                final template = items[index];
+                final body = template.render(
+                  english: _english,
+                  customerName: widget.customerName,
+                );
+                return Material(
+                  color: scheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(AppTokens.r16),
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppTokens.s12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                template.title,
+                                style: theme.textTheme.titleMedium,
+                              ),
+                            ),
+                            Text(
+                              template.category.label,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: AppTokens.wMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppTokens.s8),
+                        Text(
+                          body,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: AppTokens.s12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () async {
+                                HapticFeedback.lightImpact();
+                                await Clipboard.setData(
+                                  ClipboardData(text: body),
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('话术已复制，可直接粘贴发送给客户'),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.copy_outlined, size: 18),
+                              label: const Text('复制话术'),
+                            ),
+                            const SizedBox(width: AppTokens.s8),
+                            FilledButton.tonalIcon(
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                Navigator.pop(context, (
+                                  body: body,
+                                  nextAction: template.suggestedNextAction,
+                                ));
+                              },
+                              icon: const Icon(Icons.edit_note_outlined, size: 18),
+                              label: const Text('填入跟进'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -89,3 +89,46 @@ class SystemContactActions implements ContactActions {
 final contactActionsProvider = Provider<ContactActions>(
   (_) => SystemContactActions(),
 );
+
+Uri? buildWhatsAppUri(String? raw) {
+  if (raw == null) return null;
+  final digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length < 6) return null;
+  return Uri.parse('https://wa.me/$digits');
+}
+
+Uri? buildEmailUri(String? raw) {
+  final trimmed = raw?.trim() ?? '';
+  if (trimmed.isEmpty || !trimmed.contains('@')) return null;
+  return Uri(scheme: 'mailto', path: trimmed);
+}
+
+Future<void> launchWhatsApp(String? raw) async {
+  final uri = buildWhatsAppUri(raw);
+  if (uri == null) {
+    throw const ContactActionException('WhatsApp 号码格式无效');
+  }
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      return;
+    }
+  } catch (_) {
+    // 统一映射为友好提示
+  }
+  throw const ContactActionException('当前设备无法打开 WhatsApp');
+}
+
+Future<void> launchEmail(String? raw) async {
+  final uri = buildEmailUri(raw);
+  if (uri == null) {
+    throw const ContactActionException('邮箱地址格式无效');
+  }
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      return;
+    }
+  } catch (_) {
+    // 统一映射为友好提示
+  }
+  throw const ContactActionException('当前设备无法打开邮件应用');
+}
