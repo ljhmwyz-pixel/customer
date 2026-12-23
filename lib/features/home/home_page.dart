@@ -17,6 +17,11 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(homePlansProvider);
+    final upcomingPlans = ref.watch(homeUpcomingPlansProvider);
+    final upcoming = switch (upcomingPlans) {
+      AsyncData(:final value) => value,
+      _ => const <TodayPlanItem>[],
+    };
     final pendingSyncs = ref.watch(pendingTaskSyncCountProvider);
     final pendingSyncCount = switch (pendingSyncs) {
       AsyncData(:final value) => value,
@@ -41,7 +46,13 @@ class HomePage extends ConsumerWidget {
         ),
         data: (values) => _PlanList(
           values: values,
-          onRefresh: () => ref.refresh(homePlansProvider.future),
+          upcoming: upcoming,
+          onRefresh: () async {
+            await Future.wait([
+              ref.refresh(homePlansProvider.future),
+              ref.refresh(homeUpcomingPlansProvider.future),
+            ]);
+          },
           pendingSyncCount: pendingSyncCount,
           onRetrySync: () => _retryTaskSync(context, ref),
         ),
@@ -69,32 +80,72 @@ class HomePage extends ConsumerWidget {
   }
 }
 
-class _PlanList extends StatelessWidget {
+class _PlanList extends StatefulWidget {
   const _PlanList({
     required this.values,
+    required this.upcoming,
     required this.onRefresh,
     required this.pendingSyncCount,
     required this.onRetrySync,
   });
 
   final List<TodayPlanItem> values;
+  final List<TodayPlanItem> upcoming;
   final Future<void> Function() onRefresh;
   final int pendingSyncCount;
   final Future<void> Function() onRetrySync;
 
   @override
+  State<_PlanList> createState() => _PlanListState();
+}
+
+class _PlanListState extends State<_PlanList> {
+  bool _showUpcoming = false;
+
+  @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final overdue = values.where((e) => e.overdueDays(now) > 0).toList();
-    final today = values.where((e) => e.overdueDays(now) == 0).toList();
-    if (values.isEmpty) {
+    final overdue = widget.values.where((e) => e.overdueDays(now) > 0).toList();
+    final today = widget.values.where((e) => e.overdueDays(now) == 0).toList();
+    final semantic = AppSemanticColors.of(context);
+
+    if (widget.values.isEmpty && (!_showUpcoming || widget.upcoming.isEmpty)) {
       return RefreshIndicator(
-        onRefresh: onRefresh,
+        onRefresh: widget.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            const SliverToBoxAdapter(child: _QuickActions()),
-            if (pendingSyncCount > 0)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppTokens.s16,
+                  AppTokens.s8,
+                  AppTokens.s16,
+                  0,
+                ),
+                child: _QuickActions(),
+              ),
+            ),
+            if (widget.upcoming.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTokens.s16,
+                    AppTokens.s12,
+                    AppTokens.s16,
+                    0,
+                  ),
+                  child: _TodaySummaryRow(
+                    overdueCount: 0,
+                    todayCount: 0,
+                    upcomingCount: widget.upcoming.length,
+                    showUpcoming: _showUpcoming,
+                    onToggleUpcoming: () =>
+                        setState(() => _showUpcoming = !_showUpcoming),
+                  ),
+                ),
+              ),
+            if (widget.pendingSyncCount > 0)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -104,8 +155,8 @@ class _PlanList extends StatelessWidget {
                     0,
                   ),
                   child: _TaskSyncNotice(
-                    count: pendingSyncCount,
-                    onRetry: onRetrySync,
+                    count: widget.pendingSyncCount,
+                    onRetry: widget.onRetrySync,
                   ),
                 ),
               ),
@@ -122,9 +173,8 @@ class _PlanList extends StatelessWidget {
         ),
       );
     }
-    final semantic = AppSemanticColors.of(context);
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       child: ListView(
         key: const ValueKey('home-plan-list'),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -136,21 +186,35 @@ class _PlanList extends StatelessWidget {
         ),
         children: [
           const _QuickActions(),
-          if (pendingSyncCount > 0) ...[
-            const SizedBox(height: AppTokens.s16),
-            _TaskSyncNotice(count: pendingSyncCount, onRetry: onRetrySync),
+          if (widget.pendingSyncCount > 0) ...[
+            const SizedBox(height: AppTokens.s12),
+            _TaskSyncNotice(
+              count: widget.pendingSyncCount,
+              onRetry: widget.onRetrySync,
+            ),
           ],
-          const SizedBox(height: AppTokens.s16),
-          Text(
-            '逾期 ${overdue.length} · 今天 ${today.length}',
-            style: Theme.of(context).textTheme.bodyMedium,
+          const SizedBox(height: AppTokens.s12),
+          _TodaySummaryRow(
+            overdueCount: overdue.length,
+            todayCount: today.length,
+            upcomingCount: widget.upcoming.length,
+            showUpcoming: _showUpcoming,
+            onToggleUpcoming: () =>
+                setState(() => _showUpcoming = !_showUpcoming),
           ),
           const SizedBox(height: AppTokens.s16),
           if (overdue.isNotEmpty) ...[
             _section(context, '逾期', semantic.overdue, overdue),
-            if (today.isNotEmpty) const SizedBox(height: AppTokens.s24),
+            if (today.isNotEmpty || (_showUpcoming && widget.upcoming.isNotEmpty))
+              const SizedBox(height: AppTokens.s24),
           ],
-          if (today.isNotEmpty) _section(context, '今天', semantic.today, today),
+          if (today.isNotEmpty) ...[
+            _section(context, '今天', semantic.today, today),
+            if (_showUpcoming && widget.upcoming.isNotEmpty)
+              const SizedBox(height: AppTokens.s24),
+          ],
+          if (_showUpcoming && widget.upcoming.isNotEmpty)
+            _section(context, '未来 7 天', semantic.upcoming, widget.upcoming),
         ],
       ),
     );
@@ -217,39 +281,220 @@ class _TaskSyncNotice extends StatelessWidget {
   }
 }
 
+class _TodaySummaryRow extends StatelessWidget {
+  const _TodaySummaryRow({
+    required this.overdueCount,
+    required this.todayCount,
+    required this.upcomingCount,
+    required this.showUpcoming,
+    required this.onToggleUpcoming,
+  });
+
+  final int overdueCount;
+  final int todayCount;
+  final int upcomingCount;
+  final bool showUpcoming;
+  final VoidCallback onToggleUpcoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = AppSemanticColors.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: _SummaryPill(
+            label: '逾期',
+            count: overdueCount,
+            color: semantic.overdue,
+            icon: Icons.warning_amber_rounded,
+          ),
+        ),
+        const SizedBox(width: AppTokens.s8),
+        Expanded(
+          child: _SummaryPill(
+            label: '今天',
+            count: todayCount,
+            color: semantic.today,
+            icon: Icons.today_outlined,
+          ),
+        ),
+        const SizedBox(width: AppTokens.s8),
+        Expanded(
+          child: _SummaryPill(
+            pillKey: 'home-toggle-upcoming',
+            label: '未来7天',
+            count: upcomingCount,
+            color: semantic.upcoming,
+            icon: Icons.date_range_outlined,
+            selected: showUpcoming,
+            onTap: upcomingCount > 0 ? onToggleUpcoming : null,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({
+    this.pillKey,
+    required this.label,
+    required this.count,
+    required this.color,
+    required this.icon,
+    this.selected = false,
+    this.onTap,
+  });
+
+  final String? pillKey;
+  final String label;
+  final int count;
+  final Color color;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: selected
+          ? color.withValues(alpha: 0.12)
+          : scheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.r8),
+        side: BorderSide(
+          color: selected || count > 0
+              ? color.withValues(alpha: selected ? 0.65 : 0.35)
+              : scheme.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: pillKey == null ? null : ValueKey(pillKey!),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.s8,
+            vertical: AppTokens.s12,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 16, color: color),
+                  const SizedBox(width: AppTokens.s4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.s4),
+              Text(
+                '$count',
+                style: theme.textTheme.titleLarge?.copyWith(color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _QuickActions extends StatelessWidget {
   const _QuickActions();
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      AppTokens.s16,
-      AppTokens.s12,
-      AppTokens.s16,
-      0,
-    ),
-    child: Wrap(
-      spacing: AppTokens.s8,
-      runSpacing: AppTokens.s8,
+    padding: const EdgeInsets.only(top: AppTokens.s4),
+    child: Row(
       children: [
-        OutlinedButton.icon(
-          onPressed: () => context.go('/customers/new'),
-          icon: const Icon(Icons.person_add_alt_1_outlined),
-          label: const Text('新建客户'),
+        Expanded(
+          child: _QuickActionCard(
+            icon: Icons.person_add_alt_1_outlined,
+            label: '新建客户',
+            onTap: () => context.go('/customers/new'),
+          ),
         ),
-        OutlinedButton.icon(
-          onPressed: () => context.go('/customers'),
-          icon: const Icon(Icons.people_outline),
-          label: const Text('客户列表'),
+        const SizedBox(width: AppTokens.s8),
+        Expanded(
+          child: _QuickActionCard(
+            icon: Icons.people_outline,
+            label: '客户列表',
+            onTap: () => context.go('/customers'),
+          ),
         ),
-        OutlinedButton.icon(
-          onPressed: () => context.go('/settings/customer-contact-import'),
-          icon: const Icon(Icons.upload_file_outlined),
-          label: const Text('导入客户'),
+        const SizedBox(width: AppTokens.s8),
+        Expanded(
+          child: _QuickActionCard(
+            icon: Icons.upload_file_outlined,
+            label: '导入客户',
+            onTap: () => context.go('/settings/customer-contact-import'),
+          ),
         ),
       ],
     ),
   );
+}
+
+class _QuickActionCard extends StatelessWidget {
+  const _QuickActionCard({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.r8),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.s8,
+            vertical: AppTokens.s12,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: scheme.primary),
+              const SizedBox(height: AppTokens.s4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: AppTokens.wMedium,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _PlanTile extends ConsumerStatefulWidget {
@@ -356,8 +601,12 @@ class _PlanTileState extends ConsumerState<_PlanTile> {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppTokens.s8),
       child: Material(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AppTokens.r8),
+        color: scheme.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.r8),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: ValueKey('home-plan-${item.plan.id}'),
           borderRadius: BorderRadius.circular(AppTokens.r8),

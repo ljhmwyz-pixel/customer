@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:drift/drift.dart';
 import 'package:excel/excel.dart';
+import 'package:xml/xml.dart';
 
 import '../data/database.dart';
 import '../models/enums.dart';
@@ -126,12 +128,37 @@ class CustomerContactImportService {
     '联系人备注',
   ];
 
-  CustomerContactImportPreview preview(Uint8List bytes, {String? fileName}) {
-    final rows = _decode(bytes, fileName: fileName);
-    return revalidate(
-      rows,
-      headers: rows.isEmpty ? const [] : rows.first.values.keys.toList(),
-    );
+  static const _headerAliases = <String, String>{
+    '客户': '客户名称',
+    '等级': '客户等级',
+    '招标经验': '招投标经验',
+    '联系人WhatsApp': '联系人 WhatsApp',
+    '联系人whatsapp': '联系人 WhatsApp',
+  };
+
+  /// 生成标准 `.xlsx` 导入模板，避免 Excel 打开无 BOM CSV 时乱码或转存 GBK。
+  Uint8List buildTemplateXlsx() {
+    final workbook = Excel.createExcel();
+    const sheetName = '客户联系人导入模板';
+    workbook.rename('Sheet1', sheetName);
+    final sheet = workbook[sheetName];
+    sheet.appendRow([for (final header in headers) TextCellValue(header)]);
+    final encoded = workbook.encode();
+    if (encoded == null) throw const FormatException('无法生成导入模板');
+    return Uint8List.fromList(encoded);
+  }
+
+  /// 生成带 UTF-8 BOM 的 `.csv` 导入模板。
+  Uint8List buildTemplateCsv() =>
+      Uint8List.fromList(utf8.encode('\uFEFF${headers.join(',')}\r\n'));
+
+  CustomerContactImportPreview preview(
+    Uint8List bytes, {
+    String? fileName,
+    String? mimeType,
+  }) {
+    final decoded = _decode(bytes, fileName: fileName, mimeType: mimeType);
+    return revalidate(decoded.rows, headers: decoded.headers);
   }
 
   CustomerContactImportPreview revalidate(
@@ -147,6 +174,14 @@ class CustomerContactImportService {
             line: row.line,
             field: '客户名称',
             message: '客户名称不能为空',
+          ),
+        );
+      } else if (row.name!.length > 50) {
+        issues.add(
+          CustomerContactImportIssue(
+            line: row.line,
+            field: '客户名称',
+            message: '客户名称不能超过 50 个字符',
           ),
         );
       }
@@ -275,26 +310,28 @@ class CustomerContactImportService {
           createdCustomers++;
         } else {
           id = current.id;
+          Value<String?> mergeField(String? incoming) =>
+              incoming == null ? const Value.absent() : Value(incoming);
           await database.customerDao.updateCustomer(
             id,
             name: row.name,
-            customerNo: Value(row.customerNo),
-            customerType: Value(row.customerType),
+            customerNo: mergeField(row.customerNo),
+            customerType: mergeField(row.customerType),
             owner: row.owner,
-            company: Value(row.company),
-            country: Value(row.country),
-            phone: Value(row.phone),
-            wechat: Value(row.wechat),
-            address: Value(row.address),
-            source: Value(row.source),
-            note: Value(row.note),
-            tenderExperience: Value(row.tenderExperience),
-            tenderQualification: Value(row.tenderQualification),
-            tenderBidder: Value(row.tenderBidder),
-            localTeamStatus: Value(row.localTeamStatus),
-            fundingStatus: Value(row.fundingStatus),
-            stage: stage,
-            grade: grade,
+            company: mergeField(row.company),
+            country: mergeField(row.country),
+            phone: mergeField(row.phone),
+            wechat: mergeField(row.wechat),
+            address: mergeField(row.address),
+            source: mergeField(row.source),
+            note: mergeField(row.note),
+            tenderExperience: mergeField(row.tenderExperience),
+            tenderQualification: mergeField(row.tenderQualification),
+            tenderBidder: mergeField(row.tenderBidder),
+            localTeamStatus: mergeField(row.localTeamStatus),
+            fundingStatus: mergeField(row.fundingStatus),
+            stage: row.stage == null ? null : stage,
+            grade: row.grade == null ? null : grade,
           );
           updatedCustomers++;
         }
@@ -317,16 +354,22 @@ class CustomerContactImportService {
             );
             createdContacts++;
           } else {
+            Value<String?> mergeContactField(String? incoming) =>
+                incoming == null ? const Value.absent() : Value(incoming);
             await database.contactDao.updateContact(
               contact.id,
               name: row.contactName,
-              position: Value(row.contactPosition),
-              phone: Value(row.contactPhone),
-              email: Value(row.contactEmail),
-              whatsapp: Value(row.contactWhatsapp),
-              communicationPreference: Value(row.communicationPreference),
-              note: Value(row.contactNote),
-              isDecisionMaker: _bool(row.decisionMaker),
+              position: mergeContactField(row.contactPosition),
+              phone: mergeContactField(row.contactPhone),
+              email: mergeContactField(row.contactEmail),
+              whatsapp: mergeContactField(row.contactWhatsapp),
+              communicationPreference: mergeContactField(
+                row.communicationPreference,
+              ),
+              note: mergeContactField(row.contactNote),
+              isDecisionMaker: row.decisionMaker == null
+                  ? contact.isDecisionMaker
+                  : _bool(row.decisionMaker),
             );
             updatedContacts++;
           }
@@ -341,49 +384,171 @@ class CustomerContactImportService {
     );
   }
 
-  List<CustomerContactImportRow> _decode(Uint8List bytes, {String? fileName}) {
-    final isCsv = fileName?.toLowerCase().endsWith('.csv') ?? false;
-    if (isCsv) return _csv(utf8.decode(bytes));
+  _DecodedImportTable _decode(
+    Uint8List bytes, {
+    String? fileName,
+    String? mimeType,
+  }) {
+    if (bytes.isEmpty) {
+      throw const FormatException('所选文件为空，请先填写模板后再导入');
+    }
+    if (_isLegacyXls(bytes)) {
+      throw const FormatException(
+        '暂不支持旧版 .xls 格式，请在 Excel / WPS 中另存为 .xlsx 后再导入',
+      );
+    }
+    if (_isZipArchive(bytes)) {
+      return _decodeXlsx(bytes);
+    }
+    if (_looksLikeCsv(bytes, fileName: fileName, mimeType: mimeType)) {
+      return _csv(_decodeCsvText(bytes));
+    }
+    throw const FormatException('仅支持 .xlsx 或 .csv 文件');
+  }
+
+  _DecodedImportTable _decodeXlsx(Uint8List bytes) {
+    try {
+      return _decodeXlsxOoxml(bytes);
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      return _decodeXlsxWithExcelPackage(bytes);
+    }
+  }
+
+  /// 直接解析 OOXML (`sharedStrings.xml` + 首个工作表 XML)，
+  /// 规避 `excel` 包解析 WPS / Microsoft Excel 样式表 (`styles.xml`) 时崩溃的问题。
+  _DecodedImportTable _decodeXlsxOoxml(Uint8List bytes) {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final entries = <String, ArchiveFile>{};
+    for (final file in archive.files) {
+      if (!file.isFile) continue;
+      final normalized = _normalizeZipPath(file.name);
+      entries[normalized.toLowerCase()] = file;
+    }
+
+    final sharedStrings = _readSharedStrings(entries['xl/sharedstrings.xml']);
+    final sheetPath = _resolveFirstSheetPath(entries);
+    if (sheetPath == null) {
+      throw const FormatException('不是有效的 Excel (.xlsx) 文件，未找到工作表');
+    }
+    final sheetEntry = entries[sheetPath.toLowerCase()];
+    if (sheetEntry == null) {
+      throw const FormatException('Excel 文件工作表缺失');
+    }
+
+    final sheetDoc = XmlDocument.parse(_readZipUtf8(sheetEntry));
+    final sheetData = sheetDoc
+        .descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'sheetData')
+        .firstOrNull;
+    if (sheetData == null) {
+      return const _DecodedImportTable(headers: [], rows: []);
+    }
+
+    final rawRows = <({int line, List<String> cells})>[];
+    var fallbackLine = 0;
+    for (final rowElement in sheetData.childElements) {
+      if (rowElement.name.local != 'row') continue;
+      fallbackLine++;
+      final line =
+          int.tryParse(rowElement.getAttribute('r') ?? '') ?? fallbackLine;
+      final cells = <String>[];
+      for (final cell in rowElement.childElements) {
+        if (cell.name.local != 'c') continue;
+        final ref = cell.getAttribute('r');
+        final colIndex = _columnIndexFromRef(ref) ?? cells.length;
+        while (cells.length <= colIndex) {
+          cells.add('');
+        }
+        cells[colIndex] = _readCellText(cell, sharedStrings);
+      }
+      if (cells.any((value) => value.trim().isNotEmpty)) {
+        rawRows.add((line: line, cells: cells));
+      }
+    }
+
+    return _buildTableFromMatrix(rawRows);
+  }
+
+  _DecodedImportTable _decodeXlsxWithExcelPackage(Uint8List bytes) {
     final workbook = Excel.decodeBytes(bytes);
-    if (workbook.tables.isEmpty) throw const FormatException('Excel 文件没有工作表');
+    if (workbook.tables.isEmpty) {
+      throw const FormatException('Excel 文件没有工作表');
+    }
     final sheet = workbook.tables.values.first;
-    if (sheet.rows.isEmpty) return const [];
-    final header = sheet.rows.first
-        .map((cell) => cell?.value?.toString().trim() ?? '')
-        .toList();
+    if (sheet.rows.isEmpty) {
+      return const _DecodedImportTable(headers: [], rows: []);
+    }
+    final rawRows = <({int line, List<String> cells})>[];
+    for (var i = 0; i < sheet.rows.length; i++) {
+      final cells = [
+        for (final cell in sheet.rows[i])
+          _normalizeExcelCellValue(cell?.value?.toString() ?? ''),
+      ];
+      if (cells.any((value) => value.trim().isNotEmpty)) {
+        rawRows.add((line: i + 1, cells: cells));
+      }
+    }
+    return _buildTableFromMatrix(rawRows);
+  }
+
+  _DecodedImportTable _buildTableFromMatrix(
+    List<({int line, List<String> cells})> rawRows,
+  ) {
+    if (rawRows.isEmpty) {
+      return const _DecodedImportTable(headers: [], rows: []);
+    }
+    final header = [
+      for (final cell in rawRows.first.cells) _normalizeHeader(cell),
+    ];
+    if (!header.contains('客户名称')) {
+      throw const FormatException(
+        '未识别到「客户名称」表头，请使用本页下载的导入模板，并保留第一行表头',
+      );
+    }
     final result = <CustomerContactImportRow>[];
-    for (var i = 1; i < sheet.rows.length; i++) {
+    for (var i = 1; i < rawRows.length; i++) {
+      final record = rawRows[i];
       final values = <String, String>{};
-      for (var c = 0; c < header.length && c < sheet.rows[i].length; c++) {
+      for (var c = 0; c < header.length && c < record.cells.length; c++) {
         if (header[c].isNotEmpty) {
-          values[header[c]] = sheet.rows[i][c]?.value?.toString() ?? '';
+          values[header[c]] = record.cells[c];
         }
       }
       if (values.values.every((value) => value.trim().isEmpty)) continue;
-      result.add(CustomerContactImportRow(line: i + 1, values: values));
+      result.add(CustomerContactImportRow(line: record.line, values: values));
     }
-    return result;
+    return _DecodedImportTable(
+      headers: header.where((h) => h.isNotEmpty).toList(),
+      rows: result,
+    );
   }
 
-  List<CustomerContactImportRow> _csv(String text) {
+  _DecodedImportTable _csv(String text) {
+    final cleaned = text.startsWith('\uFEFF') ? text.substring(1) : text;
+    final delimiter = _detectCsvDelimiter(cleaned);
     final records = <List<String>>[];
     var row = <String>[];
     var field = StringBuffer();
     var quoted = false;
-    for (var i = 0; i < text.length; i++) {
-      final char = text[i];
+    for (var i = 0; i < cleaned.length; i++) {
+      final char = cleaned[i];
       if (char == '"') {
-        if (quoted && i + 1 < text.length && text[i + 1] == '"') {
+        if (quoted && i + 1 < cleaned.length && cleaned[i + 1] == '"') {
           field.write('"');
           i++;
         } else {
           quoted = !quoted;
         }
-      } else if (char == ',' && !quoted) {
+      } else if (char == delimiter && !quoted) {
         row.add(field.toString());
         field = StringBuffer();
       } else if ((char == '\n' || char == '\r') && !quoted) {
-        if (char == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++;
+        if (char == '\r' && i + 1 < cleaned.length && cleaned[i + 1] == '\n') {
+          i++;
+        }
         row.add(field.toString());
         field = StringBuffer();
         if (row.any((v) => v.trim().isNotEmpty)) records.add(row);
@@ -394,20 +559,239 @@ class CustomerContactImportService {
     }
     if (field.isNotEmpty || row.isNotEmpty) {
       row.add(field.toString());
-      records.add(row);
+      if (row.any((v) => v.trim().isNotEmpty)) records.add(row);
     }
-    if (records.isEmpty) return const [];
-    final headers = records.first.map((v) => v.trim()).toList();
-    return [
-      for (var i = 1; i < records.length; i++)
-        CustomerContactImportRow(
-          line: i + 1,
-          values: {
-            for (var c = 0; c < headers.length && c < records[i].length; c++)
-              headers[c]: records[i][c],
-          },
-        ),
+    if (records.isEmpty) {
+      return const _DecodedImportTable(headers: [], rows: []);
+    }
+    final rawRows = <({int line, List<String> cells})>[
+      for (var i = 0; i < records.length; i++) (line: i + 1, cells: records[i]),
     ];
+    return _buildTableFromMatrix(rawRows);
+  }
+
+  static String _decodeCsvText(Uint8List bytes) {
+    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      return _decodeUtf16(bytes.sublist(2), littleEndian: true);
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      return _decodeUtf16(bytes.sublist(2), littleEndian: false);
+    }
+    final payload =
+        bytes.length >= 3 &&
+            bytes[0] == 0xEF &&
+            bytes[1] == 0xBB &&
+            bytes[2] == 0xBF
+        ? bytes.sublist(3)
+        : bytes;
+    try {
+      return utf8.decode(payload);
+    } on FormatException {
+      throw const FormatException(
+        'CSV 文件不是 UTF-8 编码（可能是 Excel 默认的 GBK 编码）。请直接使用本页下载的 .xlsx 模板，或在 Excel 中另存为「.xlsx」或「CSV UTF-8」后再导入',
+      );
+    }
+  }
+
+  static String _decodeUtf16(Uint8List bytes, {required bool littleEndian}) {
+    final length = bytes.length ~/ 2;
+    final units = List<int>.filled(length, 0);
+    for (var i = 0; i < length; i++) {
+      final b0 = bytes[i * 2];
+      final b1 = bytes[i * 2 + 1];
+      units[i] = littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1);
+    }
+    return String.fromCharCodes(units);
+  }
+
+  static String _detectCsvDelimiter(String text) {
+    final firstLineEnd = text.indexOf(RegExp(r'[\r\n]'));
+    final firstLine = firstLineEnd == -1
+        ? text
+        : text.substring(0, firstLineEnd);
+    if (!firstLine.contains(',') && firstLine.contains(';')) return ';';
+    if (!firstLine.contains(',') && firstLine.contains('\t')) return '\t';
+    return ',';
+  }
+
+  static String _normalizeHeader(String raw) {
+    final trimmed = raw.replaceFirst(RegExp(r'^\uFEFF'), '').trim();
+    return _headerAliases[trimmed] ?? trimmed;
+  }
+
+  static bool _isZipArchive(Uint8List bytes) =>
+      bytes.length >= 4 &&
+      bytes[0] == 0x50 &&
+      bytes[1] == 0x4B &&
+      (bytes[2] == 0x03 || bytes[2] == 0x05 || bytes[2] == 0x07) &&
+      (bytes[3] == 0x04 || bytes[3] == 0x06 || bytes[3] == 0x08);
+
+  static bool _isLegacyXls(Uint8List bytes) =>
+      bytes.length >= 8 &&
+      bytes[0] == 0xD0 &&
+      bytes[1] == 0xCF &&
+      bytes[2] == 0x11 &&
+      bytes[3] == 0xE0 &&
+      bytes[4] == 0xA1 &&
+      bytes[5] == 0xB1 &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0xE1;
+
+  static bool _looksLikeCsv(
+    Uint8List bytes, {
+    String? fileName,
+    String? mimeType,
+  }) {
+    final lowerName = fileName?.toLowerCase() ?? '';
+    final lowerMime = mimeType?.toLowerCase() ?? '';
+    if (lowerName.endsWith('.csv') ||
+        lowerMime.contains('csv') ||
+        lowerMime.contains('comma-separated') ||
+        lowerMime == 'text/plain') {
+      return true;
+    }
+    if (bytes.length >= 2 &&
+        ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+            (bytes[0] == 0xFE && bytes[1] == 0xFF))) {
+      return true;
+    }
+    if (lowerName.isNotEmpty &&
+        lowerName.contains('.') &&
+        !lowerName.endsWith('.xlsx')) {
+      return false;
+    }
+    final sampleLength = bytes.length < 512 ? bytes.length : 512;
+    for (var i = 0; i < sampleLength; i++) {
+      if (bytes[i] == 0) return false;
+    }
+    return true;
+  }
+
+  static String _normalizeZipPath(String path) =>
+      path.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+
+  static String _readZipUtf8(ArchiveFile file) {
+    final content = file.content;
+    final rawBytes = content is Uint8List
+        ? content
+        : Uint8List.fromList(List<int>.from(content as List));
+    return utf8.decode(rawBytes, allowMalformed: true);
+  }
+
+  static List<String> _readSharedStrings(ArchiveFile? file) {
+    if (file == null) return const [];
+    final doc = XmlDocument.parse(_readZipUtf8(file));
+    final strings = <String>[];
+    for (final si in doc.descendants.whereType<XmlElement>()) {
+      if (si.name.local != 'si') continue;
+      final buffer = StringBuffer();
+      for (final t in si.descendants.whereType<XmlElement>()) {
+        if (t.name.local == 't') buffer.write(t.innerText);
+      }
+      strings.add(buffer.toString());
+    }
+    return strings;
+  }
+
+  static String? _resolveFirstSheetPath(Map<String, ArchiveFile> entries) {
+    final workbookFile = entries['xl/workbook.xml'];
+    final relsFile = entries['xl/_rels/workbook.xml.rels'];
+    if (workbookFile != null && relsFile != null) {
+      final workbookDoc = XmlDocument.parse(_readZipUtf8(workbookFile));
+      final firstSheet = workbookDoc.descendants
+          .whereType<XmlElement>()
+          .where((e) => e.name.local == 'sheet')
+          .firstOrNull;
+      final relId = firstSheet?.attributes
+          .where((a) => a.name.local == 'id')
+          .firstOrNull
+          ?.value;
+      if (relId != null && relId.isNotEmpty) {
+        final relsDoc = XmlDocument.parse(_readZipUtf8(relsFile));
+        for (final rel in relsDoc.descendants.whereType<XmlElement>()) {
+          if (rel.name.local != 'Relationship') continue;
+          if (rel.getAttribute('Id') != relId) continue;
+          final target = rel.getAttribute('Target');
+          if (target == null || target.isEmpty) continue;
+          final normalized = _normalizeZipPath(target);
+          if (normalized.startsWith('xl/')) return normalized;
+          return 'xl/$normalized';
+        }
+      }
+    }
+    if (entries.containsKey('xl/worksheets/sheet1.xml')) {
+      return 'xl/worksheets/sheet1.xml';
+    }
+    final fallback =
+        entries.keys
+            .where((k) => k.startsWith('xl/worksheets/') && k.endsWith('.xml'))
+            .toList()
+          ..sort();
+    return fallback.firstOrNull;
+  }
+
+  static int? _columnIndexFromRef(String? ref) {
+    if (ref == null || ref.isEmpty) return null;
+    var index = 0;
+    var foundLetters = false;
+    for (var i = 0; i < ref.length; i++) {
+      final code = ref.codeUnitAt(i);
+      if (code >= 65 && code <= 90) {
+        index = index * 26 + (code - 64);
+        foundLetters = true;
+      } else if (code >= 97 && code <= 122) {
+        index = index * 26 + (code - 96);
+        foundLetters = true;
+      } else {
+        break;
+      }
+    }
+    return foundLetters ? index - 1 : null;
+  }
+
+  static String _readCellText(XmlElement cell, List<String> sharedStrings) {
+    final type = cell.getAttribute('t');
+    if (type == 'inlineStr') {
+      final buffer = StringBuffer();
+      for (final t in cell.descendants.whereType<XmlElement>()) {
+        if (t.name.local == 't') buffer.write(t.innerText);
+      }
+      return buffer.toString();
+    }
+    final valueElement = cell.childElements
+        .where((e) => e.name.local == 'v')
+        .firstOrNull;
+    final raw = valueElement?.innerText ?? '';
+    if (raw.isEmpty) return '';
+    if (type == 's') {
+      final idx = int.tryParse(raw.trim());
+      if (idx != null && idx >= 0 && idx < sharedStrings.length) {
+        return sharedStrings[idx];
+      }
+      return '';
+    }
+    if (type == 'b') {
+      return raw.trim() == '1' ? '是' : '否';
+    }
+    if (type == null || type == 'n') {
+      return _normalizeExcelCellValue(raw);
+    }
+    return raw;
+  }
+
+  static String _normalizeExcelCellValue(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return raw;
+    if (RegExp(r'^-?\d+\.0+$').hasMatch(trimmed)) {
+      return trimmed.substring(0, trimmed.indexOf('.'));
+    }
+    if (RegExp(r'^-?\d+(\.\d+)?[eE][+-]?\d+$').hasMatch(trimmed)) {
+      final parsed = double.tryParse(trimmed);
+      if (parsed != null && parsed.isFinite && parsed == parsed.truncateToDouble()) {
+        return parsed.toInt().toString();
+      }
+    }
+    return raw;
   }
 
   static bool _validEmail(String value) {
@@ -428,4 +812,11 @@ class CustomerContactImportService {
             e.dbValue == value.toLowerCase() || e.label == value.toUpperCase(),
       )
       .firstOrNull;
+}
+
+class _DecodedImportTable {
+  const _DecodedImportTable({required this.headers, required this.rows});
+
+  final List<String> headers;
+  final List<CustomerContactImportRow> rows;
 }

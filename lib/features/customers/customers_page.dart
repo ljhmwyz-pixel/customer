@@ -13,16 +13,32 @@ import 'customer_providers.dart';
 import 'customer_widgets.dart';
 
 class CustomersPage extends ConsumerStatefulWidget {
-  const CustomersPage({super.key, this.initialAnomaly});
+  const CustomersPage({
+    super.key,
+    this.initialAnomaly,
+    this.initialOpportunityStage,
+  });
 
   final CustomerAnomalyFilter? initialAnomaly;
+  final OpportunityStage? initialOpportunityStage;
 
   @override
   ConsumerState<CustomersPage> createState() => _CustomersPageState();
 }
 
+enum _CustomerSortMode {
+  urgency('按紧急度'),
+  grade('按客户等级'),
+  lastFollow('按最近跟进'),
+  name('按名称');
+
+  const _CustomerSortMode(this.label);
+  final String label;
+}
+
 class _CustomersPageState extends ConsumerState<CustomersPage> {
   late final TextEditingController _searchController;
+  _CustomerSortMode _sortMode = _CustomerSortMode.urgency;
 
   @override
   void initState() {
@@ -36,18 +52,24 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
   @override
   void didUpdateWidget(covariant CustomersPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialAnomaly != widget.initialAnomaly) {
+    if (oldWidget.initialAnomaly != widget.initialAnomaly ||
+        oldWidget.initialOpportunityStage != widget.initialOpportunityStage) {
       _applyInitialAnomaly();
     }
   }
 
   void _applyInitialAnomaly() {
     final anomaly = widget.initialAnomaly;
-    if (anomaly == null) return;
+    final stage = widget.initialOpportunityStage;
+    if (anomaly == null && stage == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _searchController.clear();
-      ref.read(customerFilterProvider.notifier).applyAnomaly(anomaly);
+      if (anomaly != null) {
+        ref.read(customerFilterProvider.notifier).applyAnomaly(anomaly);
+      } else if (stage != null) {
+        ref.read(customerFilterProvider.notifier).applyOpportunityStage(stage);
+      }
     });
   }
 
@@ -78,6 +100,38 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
 
   void _refresh() {
     ref.read(customerRevisionProvider.notifier).refresh();
+  }
+
+  List<CustomerListItem> _sortItems(List<CustomerListItem> items) {
+    if (_sortMode == _CustomerSortMode.urgency || items.length < 2) {
+      return items;
+    }
+    final sorted = List<CustomerListItem>.of(items);
+    switch (_sortMode) {
+      case _CustomerSortMode.urgency:
+        break;
+      case _CustomerSortMode.grade:
+        sorted.sort((a, b) {
+          final byGrade = b.grade.weight.compareTo(a.grade.weight);
+          return byGrade != 0
+              ? byGrade
+              : a.customer.name.compareTo(b.customer.name);
+        });
+      case _CustomerSortMode.lastFollow:
+        sorted.sort((a, b) {
+          final aFollow = a.customer.lastFollowAt;
+          final bFollow = b.customer.lastFollowAt;
+          if (aFollow == null && bFollow == null) {
+            return a.customer.name.compareTo(b.customer.name);
+          }
+          if (aFollow == null) return 1;
+          if (bFollow == null) return -1;
+          return bFollow.compareTo(aFollow);
+        });
+      case _CustomerSortMode.name:
+        sorted.sort((a, b) => a.customer.name.compareTo(b.customer.name));
+    }
+    return sorted;
   }
 
   @override
@@ -139,40 +193,101 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 const SizedBox(height: AppTokens.s8),
                 _QuickFilters(filter: filter),
                 const SizedBox(height: AppTokens.s8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('open-customer-filters'),
-                    onPressed: _showFilters,
-                    icon: const Icon(Icons.filter_alt_outlined),
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('筛选'),
-                        if (filter.activeFilterCount > 0) ...[
-                          const SizedBox(width: AppTokens.s4),
-                          Container(
-                            key: const ValueKey('customer-filter-count'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppTokens.s8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        customers.maybeWhen(
+                          data: (data) => '共 ${data.items.length} 位客户',
+                          orElse: () => '',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    PopupMenuButton<_CustomerSortMode>(
+                      key: const ValueKey('customer-sort-menu'),
+                      tooltip: '排序方式',
+                      onSelected: (mode) => setState(() => _sortMode = mode),
+                      itemBuilder: (_) => [
+                        for (final mode in _CustomerSortMode.values)
+                          CheckedPopupMenuItem(
+                            value: mode,
+                            checked: _sortMode == mode,
+                            child: Text(mode.label),
+                          ),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.s8,
+                          vertical: AppTokens.s4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.swap_vert,
+                              size: 18,
                               color: Theme.of(context).colorScheme.primary,
-                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Text(
-                              '${filter.activeFilterCount}',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.onPrimary,
-                                fontWeight: FontWeight.w600,
+                            const SizedBox(width: AppTokens.s4),
+                            Text(
+                              _sortMode.label,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    fontWeight: AppTokens.wMedium,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppTokens.s4),
+                    OutlinedButton.icon(
+                      key: const ValueKey('open-customer-filters'),
+                      onPressed: _showFilters,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.s12,
+                        ),
+                      ),
+                      icon: const Icon(Icons.filter_alt_outlined, size: 18),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('筛选'),
+                          if (filter.activeFilterCount > 0) ...[
+                            const SizedBox(width: AppTokens.s4),
+                            Container(
+                              key: const ValueKey('customer-filter-count'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppTokens.s8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${filter.activeFilterCount}',
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
                 if (filter.hasNonKeywordFilters) ...[
                   const SizedBox(height: AppTokens.s8),
@@ -197,6 +312,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                         : () => context.push('/customers/new'),
                   );
                 }
+                final sortedItems = _sortItems(data.items);
                 return RefreshIndicator(
                   onRefresh: () async {
                     _refresh();
@@ -205,10 +321,10 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                   child: ListView.separated(
                     key: const ValueKey('customer-list'),
                     padding: const EdgeInsets.only(bottom: AppTokens.s32 * 3),
-                    itemCount: data.items.length,
+                    itemCount: sortedItems.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
-                      final item = data.items[index];
+                      final item = sortedItems[index];
                       return CustomerRowTile(
                         item: item,
                         tags: data.tagsByCustomer[item.customer.id] ?? const [],

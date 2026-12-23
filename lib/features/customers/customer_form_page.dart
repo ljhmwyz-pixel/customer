@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/enums.dart';
+import '../../services/contact_text_parser.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_dropdown_form_field.dart';
 import '../../widgets/unsaved_changes_guard.dart';
@@ -107,6 +108,73 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
 
   void _formValueChanged() {
     if (_trackingChanges && mounted) setState(() {});
+  }
+
+  Future<void> _openPasteDialog() async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('粘贴名片或邮件签名'),
+        content: TextField(
+          key: const ValueKey('customer-paste-input'),
+          controller: controller,
+          maxLines: 6,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '粘贴包含姓名、公司、电话、邮箱或地址的文本，离线自动提取',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('识别并填充'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+
+    final parsed = ContactTextParser.parse(raw);
+    if (parsed.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('未识别到可用信息，请检查文本内容')));
+      return;
+    }
+
+    setState(() {
+      if (parsed.name != null && _nameController.text.trim().isEmpty) {
+        _nameController.text = parsed.name!;
+      }
+      if (parsed.company != null && _companyController.text.trim().isEmpty) {
+        _companyController.text = parsed.company!;
+      }
+      if (parsed.phone != null && _phoneController.text.trim().isEmpty) {
+        _phoneController.text = parsed.phone!;
+      }
+      if (parsed.wechat != null && _wechatController.text.trim().isEmpty) {
+        _wechatController.text = parsed.wechat!;
+      }
+      if (parsed.address != null && _addressController.text.trim().isEmpty) {
+        _addressController.text = parsed.address!;
+      }
+      if (parsed.email != null && !_noteController.text.contains(parsed.email!)) {
+        final existing = _noteController.text.trim();
+        _noteController.text = existing.isEmpty
+            ? '邮箱：${parsed.email}'
+            : '$existing\n邮箱：${parsed.email}';
+      }
+      _showMore = true;
+    });
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已自动填充识别到的字段，请核对后保存')));
   }
 
   Future<void> _loadCustomer() async {
@@ -343,6 +411,17 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
                   AppTokens.s32,
                 ),
                 children: [
+                  if (!_isEditing) ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        key: const ValueKey('customer-paste-parse'),
+                        onPressed: _saving ? null : _openPasteDialog,
+                        icon: const Icon(Icons.content_paste_go_outlined),
+                        label: const Text('粘贴名片/签名快速填充'),
+                      ),
+                    ),
+                  ],
                   TextFormField(
                     key: const ValueKey('customer-name'),
                     controller: _nameController,

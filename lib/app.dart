@@ -4,6 +4,7 @@ import 'router.dart';
 import 'services/notification_payload.dart';
 import 'services/notification_service.dart';
 import 'theme/theme.dart';
+import 'theme/theme_controller.dart';
 
 class CustomerApp extends StatefulWidget {
   const CustomerApp({super.key});
@@ -54,14 +55,16 @@ class _CustomerAppState extends State<CustomerApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: '客户跟进',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      // 跟随系统深色模式设置
-      themeMode: ThemeMode.system,
-      routerConfig: router,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppThemeController.mode,
+      builder: (context, themeMode, _) => MaterialApp.router(
+        title: '客户跟进',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: themeMode,
+        routerConfig: router,
+      ),
     );
   }
 }

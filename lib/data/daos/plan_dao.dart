@@ -264,6 +264,53 @@ class PlanDao extends DatabaseAccessor<AppDatabase> with _$PlanDaoMixin {
         .get();
   }
 
+  /// 未来 N 天（不含今天和逾期）的活跃项目计划，供首页「未来 7 天」视图使用。
+  Future<List<TodayPlanItem>> listNextDays({
+    required DateTime now,
+    int days = 7,
+  }) {
+    final localNow = now.toLocal();
+    final tomorrow = DateTime(
+      localNow.year,
+      localNow.month,
+      localNow.day,
+    ).add(const Duration(days: 1));
+    final limit = tomorrow.add(Duration(days: days));
+    final startMs = tomorrow.toUtc().millisecondsSinceEpoch;
+    final endMs = limit.toUtc().millisecondsSinceEpoch;
+    final q =
+        select(followPlans).join([
+            innerJoin(
+              customers,
+              customers.id.equalsExp(followPlans.customerId),
+            ),
+            innerJoin(
+              opportunities,
+              opportunities.id.equalsExp(followPlans.opportunityId),
+            ),
+          ])
+          ..where(
+            followPlans.status.isIn(_openStatusValues) &
+                followPlans.planAt.isBiggerOrEqualValue(startMs) &
+                followPlans.planAt.isSmallerThanValue(endMs) &
+                opportunities.status.isNotIn(['paused', 'won', 'closed']) &
+                opportunities.stage.isNotIn(['lost', 'paused']),
+          )
+          ..orderBy([
+            OrderingTerm.asc(followPlans.planAt),
+            OrderingTerm.asc(followPlans.id),
+          ]);
+    return q
+        .map(
+          (row) => TodayPlanItem(
+            plan: row.readTable(followPlans),
+            customer: row.readTable(customers),
+            opportunity: row.readTable(opportunities),
+          ),
+        )
+        .get();
+  }
+
   /// Project-aware Today dashboard query. Boundaries are local calendar days,
   /// while stored timestamps remain UTC milliseconds.
   Future<List<TodayPlanItem>> listToday({required DateTime now}) {

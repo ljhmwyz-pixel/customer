@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/sample_data_providers.dart';
 import '../../services/sample_data_service.dart';
 import '../../theme/tokens.dart';
+import '../customers/customer_providers.dart';
 
 class SampleDataPage extends ConsumerStatefulWidget {
   const SampleDataPage({super.key});
@@ -119,6 +120,8 @@ class _SampleDataPageState extends ConsumerState<SampleDataPage> {
     try {
       final result = await action();
       ref.invalidate(sampleDataStateProvider);
+      ref.read(customerRevisionProvider.notifier).refresh();
+      ref.invalidate(homePlansProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,

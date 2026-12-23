@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/attachment_source_service.dart';
 import '../../services/backup_restore_providers.dart';
 import '../../services/backup_restore_service.dart';
+import '../../services/backup_status_controller.dart';
+import '../../services/service_providers.dart';
 import '../../theme/tokens.dart';
 
 class BackupRestorePage extends ConsumerStatefulWidget {
@@ -35,6 +38,19 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage> {
             '备份包含客户、项目、跟进和业务记录。恢复会在下次启动时替换当前数据库。',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppTokens.s8),
+          ValueListenableBuilder<DateTime?>(
+            valueListenable: BackupStatusController.lastBackupAt,
+            builder: (context, _, _) => Text(
+              BackupStatusController.summaryText(),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: BackupStatusController.isStale()
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+                fontWeight: AppTokens.wMedium,
+              ),
             ),
           ),
           const SizedBox(height: AppTokens.s24),
@@ -80,6 +96,11 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage> {
       final result = await ref
           .read(backupRestoreServiceProvider)
           .backupAndShare();
+      unawaited(
+        BackupStatusController.recordBackup(
+          prefs: ref.read(appPrefsProvider),
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _backup = result;

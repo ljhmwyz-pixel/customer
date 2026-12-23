@@ -70,6 +70,36 @@ class AppPrefs {
     await file.writeAsString(jsonEncode(data));
   }
 
+  Future<String?> getString(String key) async {
+    final data = await _load();
+    final value = data[key];
+    return value is String ? value : null;
+  }
+
+  Future<void> setString(String key, String value) async {
+    final data = await _load();
+    data[key] = value;
+
+    final file = await _resolveFile();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode(data));
+  }
+
+  Future<int?> getInt(String key) async {
+    final data = await _load();
+    final value = data[key];
+    return value is int ? value : null;
+  }
+
+  Future<void> setInt(String key, int value) async {
+    final data = await _load();
+    data[key] = value;
+
+    final file = await _resolveFile();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode(data));
+  }
+
   /// 丢掉内存缓存，下次读取重新落盘取。测试用。
   @visibleForTesting
   void invalidate() => _cache = null;

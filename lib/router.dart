@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'data/daos/customer_dao.dart';
+import 'models/enums.dart';
 import 'features/attachments/attachment_page.dart';
 import 'features/attachments/attachment_preview_page.dart';
 import 'features/attachments/attachment_providers.dart';
@@ -93,7 +94,15 @@ final router = GoRouter(
                 final anomaly = CustomerAnomalyFilter.values
                     .where((value) => value.name == anomalyName)
                     .firstOrNull;
-                return CustomersPage(initialAnomaly: anomaly);
+                final stageParam =
+                    state.uri.queryParameters['opportunityStage'];
+                final stage = OpportunityStage.values
+                    .where((value) => value.dbValue == stageParam)
+                    .firstOrNull;
+                return CustomersPage(
+                  initialAnomaly: anomaly,
+                  initialOpportunityStage: stage,
+                );
               },
               routes: [
                 GoRoute(

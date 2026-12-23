@@ -13,6 +13,7 @@ import '../../services/customer_contact_import_providers.dart';
 import '../../services/customer_contact_import_service.dart';
 import '../../models/enums.dart';
 import '../../theme/tokens.dart';
+import '../customers/customer_providers.dart';
 
 class CustomerContactImportPage extends ConsumerStatefulWidget {
   const CustomerContactImportPage({super.key});
@@ -50,7 +51,7 @@ class _CustomerContactImportPageState
           const _StepLabel(
             number: '第 1 步',
             title: '下载并填写模板',
-            detail: '保留第一行表头；客户名称必填，联系人可留空。',
+            detail: '下载 .xlsx 模板并保留第一行表头；客户名称必填，联系人可留空。',
           ),
           OutlinedButton.icon(
             onPressed: _busy ? null : _shareTemplate,
@@ -61,7 +62,7 @@ class _CustomerContactImportPageState
           const _StepLabel(
             number: '第 2 步',
             title: '选择文件并预览',
-            detail: '支持 UTF-8 CSV 或 Excel 第一张工作表。',
+            detail: '支持 Excel (.xlsx) 第一张工作表或 UTF-8 CSV。',
           ),
           FilledButton.icon(
             onPressed: _busy ? null : _pick,
@@ -118,16 +119,13 @@ class _CustomerContactImportPageState
           picked.file == null) {
         throw const FormatException('无法读取所选文件');
       }
-      final name = picked.file!.originalName.toLowerCase();
-      if (!name.endsWith('.csv') && !name.endsWith('.xlsx')) {
-        throw const FormatException('仅支持 .csv 或 .xlsx 文件');
-      }
       final bytes = await File(picked.file!.sourcePath).readAsBytes();
       final preview = ref
           .read(customerContactImportServiceProvider)
           .preview(
             Uint8List.fromList(bytes),
             fileName: picked.file!.originalName,
+            mimeType: picked.file!.mimeType,
           );
       if (mounted) {
         setState(() {
@@ -165,6 +163,7 @@ class _CustomerContactImportPageState
       final result = await ref
           .read(customerContactImportServiceProvider)
           .importPreview(preview);
+      ref.read(customerRevisionProvider.notifier).refresh();
       if (mounted) setState(() => _result = result);
     });
   }
@@ -203,18 +202,26 @@ class _CustomerContactImportPageState
   }
 
   Future<void> _shareTemplate() async {
-    final directory = await getTemporaryDirectory();
-    final file = File('${directory.path}/客户联系人导入模板.csv');
-    await file.writeAsString(
-      '${CustomerContactImportService.headers.join(',')}\n',
-      flush: true,
-    );
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path, mimeType: 'text/csv')],
-        subject: '客户联系人导入模板',
-      ),
-    );
+    await _run(() async {
+      final directory = await getTemporaryDirectory();
+      final file = File('${directory.path}/客户联系人导入模板.xlsx');
+      final bytes = ref
+          .read(customerContactImportServiceProvider)
+          .buildTemplateXlsx();
+      await file.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile(
+              file.path,
+              mimeType:
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ),
+          ],
+          subject: '客户联系人导入模板',
+        ),
+      );
+    });
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -299,7 +306,7 @@ class CustomerContactImportPreviewPanel extends StatelessWidget {
                 preview.canImport
                     ? '已通过校验，可导入 ${preview.rows.length} 行'
                     : preview.rows.isEmpty
-                    ? '没有可导入的数据'
+                    ? '模板中还没有可导入的数据行'
                     : '修正或排除问题行后可导入',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: preview.canImport

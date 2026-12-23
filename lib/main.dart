@@ -7,7 +7,9 @@ import 'app.dart';
 import 'data/database_provider.dart';
 import 'services/attachment_service.dart';
 import 'services/attachment_service_providers.dart';
+import 'services/backup_status_controller.dart';
 import 'services/service_providers.dart';
+import 'theme/theme_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +17,9 @@ Future<void> main() async {
   // 用一个容器提前把服务准备好，再把同一个容器交给 ProviderScope，
   // 这样启动期的初始化和界面用的是同一批实例，不会各开一份数据库连接。
   final container = ProviderContainer();
+  final prefs = container.read(appPrefsProvider);
+  unawaited(AppThemeController.load(prefs));
+  unawaited(BackupStatusController.load(prefs));
 
   runApp(
     UncontrolledProviderScope(container: container, child: const CustomerApp()),

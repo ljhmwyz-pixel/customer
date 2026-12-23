@@ -981,6 +981,9 @@ class CustomerFilterNotifier extends Notifier<CustomerFilter> {
   void applyAnomaly(CustomerAnomalyFilter value) =>
       state = CustomerFilter(anomalies: {value});
 
+  void applyOpportunityStage(OpportunityStage value) =>
+      state = CustomerFilter(opportunityStage: value);
+
   void clearAnomalies() => state = state.copyWith(anomalies: const {});
 
   void clearNonKeywordFilters() =>
@@ -1127,6 +1130,14 @@ final customerDetailProvider = FutureProvider.family<CustomerDetailData?, int>((
 final homePlansProvider = FutureProvider<List<TodayPlanItem>>((ref) {
   ref.watch(customerRevisionProvider);
   return ref.watch(databaseProvider).planDao.listToday(now: DateTime.now());
+});
+
+final homeUpcomingPlansProvider = FutureProvider<List<TodayPlanItem>>((ref) {
+  ref.watch(customerRevisionProvider);
+  return ref
+      .watch(databaseProvider)
+      .planDao
+      .listNextDays(now: DateTime.now(), days: 7);
 });
 
 final pendingTaskSyncCountProvider = FutureProvider<int>((ref) {
