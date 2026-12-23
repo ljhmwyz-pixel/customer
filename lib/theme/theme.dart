@@ -1,34 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'tokens.dart';
 
-/// 明暗两套主题。
+/// 明暗两套主题（适配一加 13 / ColorOS 15 水生设计风格）。
 ///
-/// 由 AppTokens.seedColor 单一种子推导出全部语义色槽，
-/// 这样调整整体配色只需改一个值。
+/// - 浅色：柔灰画布 `#F5F6F8` + 纯白无边框大圆角卡片 `#FFFFFF`
+/// - 深色：AMOLED 纯黑 `#000000` + 深石墨卡片 `#181A1D`
+/// - 控件：胶囊化按钮/输入框/筛选条 + 24dp 顶部圆角抽屉
 abstract final class AppTheme {
   static ThemeData get light => _build(Brightness.light);
 
   static ThemeData get dark => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
+    final isLight = brightness == Brightness.light;
     final generated = ColorScheme.fromSeed(
       seedColor: AppTokens.seedColor,
       brightness: brightness,
     );
     final scheme = generated.copyWith(
-      surface: brightness == Brightness.light
-          ? const Color(0xFFFAFBFA)
-          : const Color(0xFF111615),
-      surfaceContainerLowest: brightness == Brightness.light
+      surface: isLight ? const Color(0xFFF5F6F8) : const Color(0xFF000000),
+      surfaceContainerLowest: isLight
           ? const Color(0xFFFFFFFF)
-          : const Color(0xFF0C100F),
-      surfaceContainer: brightness == Brightness.light
-          ? const Color(0xFFF3F6F4)
-          : const Color(0xFF1A211F),
-      surfaceContainerHighest: brightness == Brightness.light
-          ? const Color(0xFFE9EFEC)
-          : const Color(0xFF26302D),
+          : const Color(0xFF181A1D),
+      surfaceContainer: isLight
+          ? const Color(0xFFEEF1F4)
+          : const Color(0xFF202328),
+      surfaceContainerHighest: isLight
+          ? const Color(0xFFE7EBEF)
+          : const Color(0xFF2A2E35),
+      outlineVariant: isLight
+          ? const Color(0xFFE3E7EC)
+          : const Color(0xFF2C3037),
     );
 
     return ThemeData(
@@ -36,6 +40,7 @@ abstract final class AppTheme {
       useMaterial3: true,
       scaffoldBackgroundColor: scheme.surface,
       textTheme: _textTheme,
+      splashFactory: InkSparkle.splashFactory,
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
@@ -43,63 +48,120 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         titleSpacing: AppTokens.s16,
         toolbarHeight: 64,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+          statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: isLight
+              ? Brightness.dark
+              : Brightness.light,
+        ),
         titleTextStyle: _textTheme.headlineSmall?.copyWith(
           color: scheme.onSurface,
         ),
       ),
-      // 卡片圆角不超过 r8，这是工具型应用保持规整感的关键。
       cardTheme: CardThemeData(
+        color: scheme.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.42),
+        fillColor: isLight
+            ? const Color(0xFFFFFFFF)
+            : scheme.surfaceContainerLowest,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
-          borderSide: BorderSide(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
-          borderSide: BorderSide(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
+          borderSide: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: isLight ? 0.55 : 0.4),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
-          borderSide: BorderSide(color: scheme.primary, width: 2),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.s12,
+          horizontal: AppTokens.s16,
           vertical: AppTokens.s12,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          elevation: 0,
           minimumSize: const Size(0, AppTokens.minTouchTarget),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.r8),
+            borderRadius: BorderRadius.circular(AppTokens.r24),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, AppTokens.minTouchTarget),
+          side: BorderSide(color: scheme.outlineVariant),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.r8),
+            borderRadius: BorderRadius.circular(AppTokens.r24),
           ),
         ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.r24),
+          ),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        elevation: 2,
+        highlightElevation: 4,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.r16),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        height: 68,
+        indicatorColor: scheme.primary.withValues(alpha: isLight ? 0.14 : 0.24),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.r24),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: AppTokens.f12,
+            fontWeight: selected ? AppTokens.wSemibold : AppTokens.wRegular,
+            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          );
+        }),
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            size: 22,
+            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          );
+        }),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLowest,
         modalBackgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
         modalElevation: 8,
-        shadowColor: scheme.shadow.withValues(alpha: 0.2),
-        shape: RoundedRectangleBorder(
+        shadowColor: scheme.shadow.withValues(alpha: 0.16),
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppTokens.r12),
+            top: Radius.circular(AppTokens.r24),
           ),
         ),
         constraints: const BoxConstraints(maxWidth: 640),
@@ -107,11 +169,11 @@ abstract final class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        elevation: 4,
-        shadowColor: scheme.shadow.withValues(alpha: 0.18),
+        elevation: 6,
+        shadowColor: scheme.shadow.withValues(alpha: 0.14),
         menuPadding: const EdgeInsets.symmetric(vertical: AppTokens.s8),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
         ),
         textStyle: _textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
       ),
@@ -119,7 +181,7 @@ abstract final class AppTheme {
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
-        shadowColor: scheme.shadow.withValues(alpha: 0.24),
+        shadowColor: scheme.shadow.withValues(alpha: 0.2),
         barrierColor: Colors.black54,
         insetPadding: const EdgeInsets.symmetric(
           horizontal: AppTokens.s16,
@@ -136,7 +198,7 @@ abstract final class AppTheme {
           AppTokens.s12,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r12),
+          borderRadius: BorderRadius.circular(AppTokens.r20),
         ),
         titleTextStyle: _textTheme.titleLarge?.copyWith(
           color: scheme.onSurface,
@@ -152,7 +214,7 @@ abstract final class AppTheme {
           color: scheme.onInverseSurface,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
         ),
         insetPadding: const EdgeInsets.fromLTRB(
           AppTokens.s16,
@@ -163,8 +225,13 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
+          borderRadius: BorderRadius.circular(AppTokens.rFull),
         ),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: 0.55),
+        thickness: 0.5,
       ),
       listTileTheme: const ListTileThemeData(
         minVerticalPadding: AppTokens.s8,
@@ -173,19 +240,21 @@ abstract final class AppTheme {
     );
   }
 
-  /// 六档字号，三档字重，字距一律为 0。
+  /// 六档字号，三档字重，KPI 与金额采用等宽数字。
   static const TextTheme _textTheme = TextTheme(
     // f24　页面主标题
     headlineSmall: TextStyle(
       fontSize: AppTokens.f24,
       fontWeight: AppTokens.wSemibold,
       letterSpacing: AppTokens.letterSpacing,
+      fontFeatures: [FontFeature.tabularFigures()],
     ),
     // f20　区块标题
     titleLarge: TextStyle(
       fontSize: AppTokens.f20,
       fontWeight: AppTokens.wSemibold,
       letterSpacing: AppTokens.letterSpacing,
+      fontFeatures: [FontFeature.tabularFigures()],
     ),
     // f16　正文、客户名称
     titleMedium: TextStyle(

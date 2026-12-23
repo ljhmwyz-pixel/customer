@@ -275,15 +275,14 @@ class _KpiCard extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey(metricKey),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(AppTokens.s12),
+          padding: const EdgeInsets.all(AppTokens.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -340,15 +339,14 @@ class _GradeDistributionCard extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const ValueKey('dashboard-metric-客户等级'),
         onTap: () => context.go('/customers'),
         child: Padding(
-          padding: const EdgeInsets.all(AppTokens.s12),
+          padding: const EdgeInsets.all(AppTokens.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -449,11 +447,10 @@ class _StageFunnelCard extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(AppTokens.s12),
+        padding: const EdgeInsets.all(AppTokens.s16),
         child: activeStages.isEmpty
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppTokens.s8),
@@ -680,12 +677,11 @@ class _MetricSurface extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppTokens.s12),
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.s16),
         child: Column(children: children),
       ),
     );
@@ -721,10 +717,9 @@ class _AnomalyRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppTokens.s8),
       child: Material(
-        color: semantic.overdue.withValues(alpha: 0.08),
+        color: semantic.overdue.withValues(alpha: 0.1),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
-          side: BorderSide(color: semantic.overdue.withValues(alpha: 0.22)),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -762,8 +757,7 @@ class _UnavailableRow extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       child: ListTile(
         leading: Icon(Icons.check_circle_outline, color: scheme.primary),

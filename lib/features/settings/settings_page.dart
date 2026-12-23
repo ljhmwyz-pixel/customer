@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/backup_status_controller.dart';
@@ -122,6 +123,7 @@ class SettingsPage extends StatelessWidget {
                           selected: {mode},
                           onSelectionChanged: (selection) {
                             if (selection.isNotEmpty) {
+                              HapticFeedback.selectionClick();
                               AppThemeController.setMode(selection.first);
                             }
                           },
@@ -162,10 +164,9 @@ class SettingsPage extends StatelessWidget {
               final semantic = AppSemanticColors.of(context);
               final accent = stale ? semantic.today : scheme.primary;
               return Material(
-                color: accent.withValues(alpha: 0.08),
+                color: accent.withValues(alpha: 0.1),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppTokens.r8),
-                  side: BorderSide(color: accent.withValues(alpha: 0.25)),
+                  borderRadius: BorderRadius.circular(AppTokens.r16),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
@@ -249,8 +250,7 @@ class _SettingsCard extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(children: children),

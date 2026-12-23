@@ -63,8 +63,18 @@ class _CustomerAppState extends State<CustomerApp> {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: themeMode,
+        scrollBehavior: const _ColorOsScrollBehavior(),
         routerConfig: router,
       ),
     );
   }
+}
+
+/// 模拟 ColorOS 15 120Hz 物理阻尼回弹滚动手感。
+class _ColorOsScrollBehavior extends MaterialScrollBehavior {
+  const _ColorOsScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 }

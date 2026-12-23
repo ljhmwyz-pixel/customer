@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -360,20 +361,23 @@ class _SummaryPill extends StatelessWidget {
     final scheme = theme.colorScheme;
     return Material(
       color: selected
-          ? color.withValues(alpha: 0.12)
+          ? color.withValues(alpha: 0.14)
           : scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(
-          color: selected || count > 0
-              ? color.withValues(alpha: selected ? 0.65 : 0.35)
-              : scheme.outlineVariant,
-        ),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
+        side: selected
+            ? BorderSide(color: color.withValues(alpha: 0.5))
+            : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: pillKey == null ? null : ValueKey(pillKey!),
-        onTap: onTap,
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                onTap!();
+              },
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppTokens.s8,
@@ -465,12 +469,14 @@ class _QuickActionCard extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.r8),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTokens.r16),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppTokens.s8,
@@ -512,6 +518,7 @@ class _PlanTileState extends ConsumerState<_PlanTile> {
 
   Future<void> _complete() async {
     if (busy) return;
+    HapticFeedback.lightImpact();
     setState(() => busy = true);
     try {
       warning = await ref
@@ -572,6 +579,7 @@ class _PlanTileState extends ConsumerState<_PlanTile> {
 
   Future<void> _postpone() async {
     if (busy) return;
+    HapticFeedback.selectionClick();
     setState(() => busy = true);
     try {
       warning = await ref
@@ -603,8 +611,7 @@ class _PlanTileState extends ConsumerState<_PlanTile> {
       child: Material(
         color: scheme.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.r8),
-          side: BorderSide(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(AppTokens.r16),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

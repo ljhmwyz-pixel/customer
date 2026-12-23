@@ -33,11 +33,23 @@ abstract final class AppTokens {
   /// 标记、徽章
   static const double r4 = 4;
 
-  /// 卡片、按钮、输入框。卡片圆角不超过此值。
+  /// 小型容器、次级元素
   static const double r8 = 8;
 
-  /// 弹窗、底部抽屉
+  /// 中等弹窗、辅助卡片
   static const double r12 = 12;
+
+  /// ColorOS 15 风格分组卡片与主卡片大圆角
+  static const double r16 = 16;
+
+  /// 对话框大圆角
+  static const double r20 = 20;
+
+  /// 底部抽屉、胶囊按钮与搜索栏圆角
+  static const double r24 = 24;
+
+  /// 全圆角胶囊（筛选 Chip、徽章）
+  static const double rFull = 999;
 
   // ── 字号　固定六档，不随视口缩放 ──
   /// 标记内文字
